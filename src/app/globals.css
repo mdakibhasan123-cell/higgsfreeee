@@ -1,0 +1,448 @@
+@import "tailwindcss";
+
+/* ---------- Design tokens (docs/DESIGN.md) ---------- */
+@theme {
+  --color-bg: #0a0a0b;
+  /* Chrome (nav pills, composer, dialogs) and what sits on it; each layer steps up ~8 RGB points (27 > 35 > 44). */
+  --color-surface: #1b1d1f;
+  --color-surface-2: #232629;
+  --color-surface-3: #2c3033;
+  /* Quiet cards straight on the page background (example prompts): barely lifted. */
+  --color-panel: #101012;
+  /* Fields inside chrome sit below it. */
+  --color-inset: #151719;
+  --color-border: rgba(255, 255, 255, 0.06);
+  --color-border-strong: rgba(255, 255, 255, 0.11);
+  --color-fg: #edefef;
+  --color-fg-muted: #a9aeaf;
+  /* Tertiary text (placeholders, sublines, inactive nav icons): 6.4:1 on bg, 4.6:1 on surface-2 (AA); use fg-muted on surface-3. */
+  --color-fg-subtle: #888e90;
+  /* Not-ready controls and the "no key" dot. */
+  --color-fg-disabled: #7e8486;
+  /* Purely decorative (option-chip icons, dividers, chevrons), never for text. */
+  --color-fg-faint: #676c6e;
+  /* At rest. Each page load shows the old lime first and sweeps here ("Accent on load" below). */
+  --color-accent: #5dfd8c;
+  --color-accent-hover: #4ef181;
+  --color-on-accent: #021c09;
+  --color-danger: #f87171;
+  --color-warning: #fbbf24;
+  --color-success: #4ade80;
+
+  /* Corner radii, measured from the design mockups. Use these names, never raw values: nested surfaces
+     stay concentric (inner radius = outer radius − inset), e.g. top bar 15 − 5 px padding = tab 10. */
+  --radius-badge: 4px; /* NEW / PRO model badges */
+  --radius-field: 5px; /* text inputs, icon buttons inside dialogs, code chips, small provider tiles */
+  --radius-tag: 6px; /* shortcut badges, overlay badges, stepper buttons (10 − 4) */
+  --radius-thumb: 7px; /* thumbnails inside cards and the composer */
+  --radius-button: 8px; /* text buttons, tooltips, skeletons */
+  --radius-control: 10px; /* chips, steppers, Generate, the + button, nav tabs, menu rows, notices */
+  --radius-card: 13px; /* cards on the page: example prompts, generation cards */
+  --radius-popover: 14px; /* popovers and menus (rows inside: control, 4 px inset) */
+  --radius-chrome: 15px; /* top bar boxes (tabs inside: control, 5 px inset; logo tile: 7, 8 px inset) */
+  --radius-panel: 18px; /* dialogs, settings sections */
+  --radius-dock: 24px; /* the composer and the selection bar */
+
+  --shadow-popover: 0 16px 48px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --shadow-bar: 0 12px 48px -12px rgba(0, 0, 0, 0.8);
+  /* Floating chrome (top bar boxes, composer): a hairline of top light inside, a soft drop outside. */
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 0 0 1px rgba(0, 0, 0, 0.25), 0 6px 18px -6px rgba(0, 0, 0, 0.65);
+  /* The raised (active) tab inside the top bar. */
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --animate-pop-in: pop-in 150ms var(--ease-out-quart);
+  --animate-pop-out: pop-out 120ms ease-in forwards;
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-fade-out: fade-out 120ms ease-in forwards;
+  --animate-slide-up: slide-up 200ms var(--ease-out-quart);
+
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes pop-out {
+    from { opacity: 1; transform: scale(1); }
+    to { opacity: 0; transform: scale(0.96); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+/* Fonts come from next/font (self-hosted, no Google Fonts request at runtime); the variables are set on <html>. */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-inter-tight), var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* ---------- Accent on load ----------
+   The page opens on the old lime and, once it is up, sweeps to the resting green (#5dfd8c). The three
+   accent variables are registered as colors so they interpolate, and every `bg-accent`, `text-accent`,
+   `ring-accent/40`, the focus ring and the selection read them, so the whole UI shifts together. The
+   logo's tile makes the same move from the old brand lime as a compositor opacity fade (`logo-intro`
+   below), on its own slower clock.
+   `data-accent-intro` on <html> drives it. It is in the static HTML (layout.tsx), so the first paint is
+   lime. Shell sets it to "play" once the app has hydrated and painted a frame: the lime holds 0.4 s
+   more, then the sweep runs. A clock started at first style instead would run out before a slow first
+   paint, and the page would open already green. Shell removes the attribute when the sweep ends,
+   leaving the resting values, which equal the last stop.
+   The path is one continuous blend: a straight line in OKLab from lime to green, its chroma lifted a
+   third of the way back toward the ends so the middle never goes grey (a hue sweep around the wheel
+   read as separate color bands). The 41 stops are spaced by
+   perceptual distance and eased with smootherstep (no jolt at either end), which is why the timing
+   between them is `linear`. It runs
+   once per document: client-side navigation keeps the green, a full load replays it. */
+@property --color-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5dfd8c;
+}
+@property --color-accent-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4ef181;
+}
+@property --color-on-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #021c09;
+}
+
+/* Before and during the intro: the old lime (the sweep's first stop). */
+html[data-accent-intro] {
+  --color-accent: #defd5d;
+  --color-accent-hover: #d2f24c;
+  --color-on-accent: #141a05;
+}
+/* `both`: lime through the delay, the last stop until Shell removes the attribute. */
+html[data-accent-intro="play"] {
+  animation: accent-shift 1.2s linear 0.4s both;
+}
+
+@keyframes accent-shift {
+  0% { --color-accent: #defd5d; --color-accent-hover: #d2f24c; --color-on-accent: #141a05; }
+  2.5% { --color-accent: #defd5d; --color-accent-hover: #d2f24c; --color-on-accent: #141a05; }
+  5% { --color-accent: #defd5d; --color-accent-hover: #d2f24c; --color-on-accent: #141a05; }
+  7.5% { --color-accent: #defd5d; --color-accent-hover: #d2f24c; --color-on-accent: #141a05; }
+  10% { --color-accent: #ddfd5d; --color-accent-hover: #d1f24d; --color-on-accent: #141a05; }
+  12.5% { --color-accent: #dcfd5e; --color-accent-hover: #d0f24d; --color-on-accent: #141a05; }
+  15% { --color-accent: #dbfd5e; --color-accent-hover: #cff24e; --color-on-accent: #141a05; }
+  17.5% { --color-accent: #dafd5f; --color-accent-hover: #cef24f; --color-on-accent: #131a05; }
+  20% { --color-accent: #d8fd60; --color-accent-hover: #ccf250; --color-on-accent: #131a05; }
+  22.5% { --color-accent: #d6fd61; --color-accent-hover: #caf251; --color-on-accent: #131a05; }
+  25% { --color-accent: #d4fd62; --color-accent-hover: #c8f252; --color-on-accent: #121a05; }
+  27.5% { --color-accent: #d1fd64; --color-accent-hover: #c5f254; --color-on-accent: #121a05; }
+  30% { --color-accent: #cefd65; --color-accent-hover: #c2f256; --color-on-accent: #121a06; }
+  32.5% { --color-accent: #cafe67; --color-accent-hover: #bef258; --color-on-accent: #111a06; }
+  35% { --color-accent: #c6fe69; --color-accent-hover: #baf25a; --color-on-accent: #101b06; }
+  37.5% { --color-accent: #c2fe6b; --color-accent-hover: #b6f25c; --color-on-accent: #101b06; }
+  40% { --color-accent: #bdfe6d; --color-accent-hover: #b1f25f; --color-on-accent: #0f1b06; }
+  42.5% { --color-accent: #b8fe6f; --color-accent-hover: #acf261; --color-on-accent: #0e1b06; }
+  45% { --color-accent: #b3fe71; --color-accent-hover: #a7f264; --color-on-accent: #0e1b06; }
+  47.5% { --color-accent: #aefe73; --color-accent-hover: #a2f266; --color-on-accent: #0d1b07; }
+  50% { --color-accent: #a8fe76; --color-accent-hover: #9cf269; --color-on-accent: #0c1b07; }
+  52.5% { --color-accent: #a3fe78; --color-accent-hover: #97f26b; --color-on-accent: #0b1b07; }
+  55% { --color-accent: #9dfe7a; --color-accent-hover: #91f26e; --color-on-accent: #0a1b07; }
+  57.5% { --color-accent: #97fe7c; --color-accent-hover: #8bf270; --color-on-accent: #091b07; }
+  60% { --color-accent: #91fe7e; --color-accent-hover: #85f272; --color-on-accent: #081b08; }
+  62.5% { --color-accent: #8bfe80; --color-accent-hover: #7ff274; --color-on-accent: #071c08; }
+  65% { --color-accent: #85fe82; --color-accent-hover: #79f276; --color-on-accent: #071c08; }
+  67.5% { --color-accent: #80fe83; --color-accent-hover: #73f278; --color-on-accent: #061c08; }
+  70% { --color-accent: #7afe85; --color-accent-hover: #6ef27a; --color-on-accent: #051c08; }
+  72.5% { --color-accent: #75fd86; --color-accent-hover: #68f27b; --color-on-accent: #051c08; }
+  75% { --color-accent: #71fd88; --color-accent-hover: #63f17c; --color-on-accent: #041c09; }
+  77.5% { --color-accent: #6cfd89; --color-accent-hover: #5ff17d; --color-on-accent: #031c09; }
+  80% { --color-accent: #68fd8a; --color-accent-hover: #5af17e; --color-on-accent: #031c09; }
+  82.5% { --color-accent: #65fd8a; --color-accent-hover: #57f17f; --color-on-accent: #031c09; }
+  85% { --color-accent: #62fd8b; --color-accent-hover: #54f180; --color-on-accent: #031c09; }
+  87.5% { --color-accent: #60fd8b; --color-accent-hover: #52f180; --color-on-accent: #021c09; }
+  90% { --color-accent: #5ffd8c; --color-accent-hover: #50f181; --color-on-accent: #021c09; }
+  92.5% { --color-accent: #5efd8c; --color-accent-hover: #4ff181; --color-on-accent: #021c09; }
+  95% { --color-accent: #5dfd8c; --color-accent-hover: #4ef181; --color-on-accent: #021c09; }
+  97.5% { --color-accent: #5dfd8c; --color-accent-hover: #4ef181; --color-on-accent: #021c09; }
+  100% { --color-accent: #5dfd8c; --color-accent-hover: #4ef181; --color-on-accent: #021c09; }
+}
+/* The logo's tile: the green tile sits under a lime one (Logo.tsx, `intro`), and the lime fades out on its own
+   slower clock. An opacity fade runs on the compositor, so the tile stays smooth even while the main thread is
+   busy (a library decoding video posters right after load); it is twice the accent's length, with a sine ease. */
+html[data-accent-intro] .logo-intro {
+  opacity: 1;
+}
+html[data-accent-intro="play"] .logo-intro {
+  animation: logo-intro 2.4s cubic-bezier(0.37, 0, 0.63, 1) 0.4s both;
+}
+html:not([data-accent-intro]) .logo-intro {
+  opacity: 0;
+}
+@keyframes logo-intro {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* No transitions until the accent has landed. A color transition re-targeted on every frame trails the
+   sweep (the active tab's icon ran ~0.3 s behind the logo), so everything moves in step instead.
+   Its own attribute, not `data-accent-intro`: that one runs until the logo's tile has finished its slower
+   fade (2.8 s), and freezing every transition that long left the nav dead to a click (tab icon and
+   indicator snapping) long after the accent itself was green. Shell drops this one with `accent-shift`. */
+html[data-accent-sweep] *,
+html[data-accent-sweep] ::before,
+html[data-accent-sweep] ::after {
+  transition: none !important;
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* A run that just finished: its media opens from the centre through a feathered circle, from blurred to sharp. */
+@property --reveal {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 132%;
+}
+
+@keyframes reveal {
+  from { --reveal: 0%; filter: blur(10px); opacity: 0; }
+  to { --reveal: 132%; filter: blur(0); opacity: 1; }
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-y: scroll;
+  }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+  img,
+  video {
+    display: block;
+  }
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-accent) 28%, transparent);
+  }
+  /* No default (browser blue) focus rings; a soft accent ring on keyboard focus only. */
+  :focus {
+    outline: none;
+  }
+  /* The outline follows each element's own radius; never set a radius here. */
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-accent) 60%, transparent);
+    outline-offset: 2px;
+  }
+  /* Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #333338 transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #333338;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #43434a;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+  kbd {
+    font-family: var(--font-sans);
+  }
+}
+
+/* ---------- Utilities ---------- */
+@utility skeleton {
+  background-color: var(--color-surface-2);
+  background-image: linear-gradient(
+    90deg,
+    var(--color-surface-2) 0%,
+    var(--color-surface-3) 40%,
+    var(--color-surface-2) 80%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+/* The status line of a run in progress: a band of light sweeping across the text. */
+@utility text-shimmer {
+  background-image: linear-gradient(90deg, var(--color-fg-subtle) 35%, var(--color-fg) 50%, var(--color-fg-subtle) 65%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 2.6s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    color: var(--color-fg-subtle);
+  }
+}
+
+/* See `reveal` above. */
+@utility animate-reveal {
+  mask-image: radial-gradient(circle at 50% 50%, #000 calc(var(--reveal) - 26%), transparent var(--reveal));
+  animation: reveal 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    mask-image: none;
+  }
+}
+
+/* ---------- Fixed-size cards (the Image and Video feeds) ----------
+   A card in a feed cell is a size container named `cell` (GenerationCard's `cell` prop). A failed run's
+   text cannot grow the card, so more of it shows as the cell gets taller: one line of the error, two,
+   then the prompt, then more of both. Retry's label and Details show once the cell is wide enough. */
+@custom-variant cell-h-sm (@container cell (min-height: 102px));
+@custom-variant cell-h-md (@container cell (min-height: 120px));
+@custom-variant cell-h-lg (@container cell (min-height: 142px));
+@custom-variant cell-h-xl (@container cell (min-height: 180px));
+@custom-variant cell-w-md (@container cell (min-width: 200px));
+
+/* ---------- Typography scale (docs/DESIGN.md) ----------
+   One utility per kind of text. Add color / weight modifiers after it
+   (single-property utilities sort later, so `text-meta text-fg` wins). */
+@utility text-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+}
+
+/* Page titles and dialog titles (h1). */
+@utility text-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--color-fg);
+}
+
+/* Card, dialog and section headings. */
+@utility text-heading {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-fg);
+}
+
+/* Hero subline under a display heading. */
+@utility text-lead {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-fg-muted);
+}
+
+/* Uppercase section / field labels. The only place letter-spacing is used besides display. */
+@utility text-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-fg-subtle);
+}
+
+/* Default reading text (descriptions, prompts, dialog bodies). Color from context. */
+@utility text-body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Secondary text: card meta, hints, tooltips, toast descriptions, errors. */
+@utility text-meta {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-fg-muted);
+}
+
+/* Tertiary text: captions, footers, keyboard hints. */
+@utility text-caption {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-fg-subtle);
+}
+
+/* Ids, slugs, paths, keys. Tabular so columns of digits line up. */
+@utility text-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Horizontal strips: fade the right edge so a cut-off card reads as "more to the right". */
+@utility edge-fade-x {
+  mask-image: linear-gradient(to right, black calc(100% - 56px), transparent);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility ring-focus {
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 60%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* The accent shift is a color fade with nothing moving: keep it rather than snap after the delay. */
+  html[data-accent-intro="play"] {
+    animation-duration: 1.2s !important;
+  }
+  html[data-accent-intro="play"] .logo-intro {
+    animation-duration: 2.4s !important;
+  }
+}
